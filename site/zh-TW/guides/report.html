@@ -43,6 +43,13 @@
     </section>
     <section class="note"><h2>範例</h2><p><a href="../examples/support-demo-agent.html">客服 Agent 範例</a>會輸出 <code>artifacts/support-demo/report.md</code>。你可以用它查看哪些客服規則最容易答錯。</p></section>
     <section><h2>多輪情境報告</h2><p><code>lladar report evaluation.json --output report.md</code> 會依已保存的情境評估，呈現統計及各輪引用證據；預設不再呼叫模型。選用 <code>--skill DIRECTORY</code> 只增加敘述，不改動既有判斷與數字。詳見<a href="situations.html#results">情境產物</a>。</p></section>
+    <section id="directory-report"><h2>解讀文件比較報告</h2>
+      <pre><code>lladar report comparison/evaluation.json --output comparison/report.md --lang zh-TW</code></pre>
+      <p>開啟 <code>comparison/report.md</code> 查看總分，再逐項核對排名理由與引文。目錄比較的 <code>report</code> 會驗證已保存的名次、配分與引文，直接產生 Markdown，不需要原始文件或再次呼叫模型，也不接受 <code>--skill</code>。</p>
+      <p>若對分數有疑問，先查看該維度的名次配分，再對照原文和理由。報告末尾列出來源雜湊、PDF 選取範圍、參考資料已讀區塊數和忽略路徑。切換 <code>--lang</code> 會翻譯固定標題，保留原始證據和模型說明。</p>
+      <p>排名只適用於這組文件。逐條核實的結果只涵蓋已審查的內容，即使有證據支持的比例很高，仍可能有遺漏。</p>
+      <p><a href="evaluate.html#directory-comparison">準備比較資料夾</a></p>
+    </section>
     <nav class="page-nav"><a href="evaluate.html">← 評估回答</a><a href="../examples/support-demo-agent.html">查看完整範例 →</a></nav>
   </main>
   <footer>MIT License · <a href="https://github.com/stoday/LLaDAR">GitHub</a></footer>

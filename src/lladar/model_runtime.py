@@ -88,7 +88,15 @@ def configure_agent(agent, *, timeout: float, events: Path, stage: str):
         def on_chat_model_start(self, _serialized, _messages, *, run_id, **_kwargs):
             self.started[run_id] = monotonic()
             fields = {'timeout_seconds': timeout}
-            level = getattr(client, 'thinking_level', None)
+            model = getattr(client, 'model', None) or getattr(client, 'model_name', None)
+            if isinstance(model, str):
+                fields['model'] = model
+            for option in ('max_output_tokens', 'max_tokens'):
+                limit = getattr(client, option, None)
+                if type(limit) is int:
+                    fields['max_output_tokens'] = limit
+                    break
+            level = getattr(client, 'reasoning_effort', None) or getattr(client, 'thinking_level', None)
             if level in {'minimal', 'low', 'medium', 'high'}:
                 fields['thinking_level'] = level
             if type(getattr(client, 'include_thoughts', None)) is bool:

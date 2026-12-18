@@ -152,8 +152,9 @@ def test_cli_exposes_local_skills_and_rejects_removed_prompt_options():
     assert {action.dest for action in runner._actions} >= {"skill", "seed"}
     assert "prompt" not in {action.dest for action in runner._actions}
     assert "max_cases" not in {action.dest for action in runner._actions}
-    assert {action.dest for action in evaluation._actions} >= {"skill"}
-    assert "prompt" not in {action.dest for action in evaluation._actions}
+    assert {action.dest for action in evaluation._actions} >= {"skill", "input_directory", "prompt"}
+    comparison = build_parser().parse_args(["eval", "--input", "outcome", "--prompt", "compare documents"])
+    assert comparison.responses is None and comparison.input_directory == "outcome"
     assert "prompt_file" not in {action.dest for action in evaluation._actions}
     assert {action.dest for action in report._actions} >= {"skill"}
     for argv in (

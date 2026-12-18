@@ -14,6 +14,7 @@ dependencies = [
   "requests>=2.31,<3",
   "urllib3>=2.7,<3",
   "pypdf>=4,<7",
+  "pdfplumber>=0.11,<1",
   "playwright>=1.52,<2",
   "websockets>=15,<16",
   "pydantic-monty==1.1.0",

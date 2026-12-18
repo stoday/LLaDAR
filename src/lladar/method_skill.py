@@ -44,6 +44,9 @@ def _invoke_skill(
     verbose: bool | None = None,
     host_scoped: bool = False,
     batch_complete: Callable[[], bool] | None = None,
+    model_timeout: float | None = None,
+    model_events: str | Path | None = None,
+    model_round_limit: int | None = None,
 ) -> dict[str, Any]:
     """Run a local skill or host-scoped method and require its recorded evidence."""
     runtime_options = {}
@@ -52,6 +55,11 @@ def _invoke_skill(
         agent_factory = AkashaSkillAgent
         if host_scoped:
             runtime_options.update(host_scoped=True, batch_complete=batch_complete)
+        if model_timeout is not None and model_events is not None:
+            runtime_options.update(model_timeout=model_timeout, model_events=model_events,
+                                   model_stage=request.get("stage", "evaluation"))
+        if model_round_limit is not None:
+            runtime_options["round_limit"] = model_round_limit
     profile = resolve_model_profile(model, max_input_tokens=max_input_tokens,
                                     max_output_tokens=max_output_tokens)
     agent = agent_factory(
@@ -74,9 +82,12 @@ def _invoke_skill(
 @status_activity("Running workflow model and tools")
 def invoke_skill(**options) -> dict[str, Any]:
     """Bound provider retries without retrying target-Agent requests."""
-    for attempt in range(1, 4):
+    attempts = options.pop("provider_attempts", 3)
+    if type(attempts) is not int or not 1 <= attempts <= 3:
+        raise ValueError("provider_attempts must be 1..3")
+    for attempt in range(1, attempts + 1):
         try:
             return _invoke_skill(**options)
         except ProviderError:
-            if attempt == 3:
+            if attempt == attempts:
                 raise

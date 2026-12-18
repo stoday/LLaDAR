@@ -13,7 +13,7 @@
   <header class="site-header"><a class="brand" href="../index.html">LLaDAR</a><nav aria-label="主要導覽"><a href="../getting-started.html">開始使用</a><a class="active" href="evaluate.html">使用指南</a><a href="../examples/support-demo-agent.html">範例</a><a class="language" href="../../guides/evaluate.html" lang="en">English</a></nav></header>
   <nav class="toc" aria-label="文件導覽"><div class="wrap"><a href="../index.html">綜覽</a><a href="../getting-started.html">開始使用</a><a href="create-dataset.html">建立測試資料</a><a href="run-agent.html">執行 Agent</a><a href="situations.html">多輪情境</a><a href="evaluate.html" aria-current="page">評估回答</a><a href="report.html">產生報告</a><a href="../reference/cli.html">命令參考</a><a href="../examples/support-demo-agent.html">客服 Agent 範例</a></div></nav>
   <main class="wrap">
-    <section class="hero compact"><p class="eyebrow">使用指南</p><h1>評估 Agent 的回答</h1><p class="lead">先看每一題的回答是否符合預期，再把所有題目的結果整理成清楚的統計。</p></section>
+    <section class="hero compact"><p class="eyebrow">使用指南</p><h1>評估 Agent 的回答與文件</h1><p class="lead">先看每一題的回答是否符合預期，再把所有題目的結果整理成清楚的統計。</p></section>
     <section>
       <h2>這一步在做什麼？</h2>
       <p>這個步驟會把每題的「預期答案」和「Agent 實際回答」放在一起檢查。你可以指定要檢查的重點，例如回答是否正確或有沒有遺漏重要限制。若要判斷回答是否說出文件不支持的內容，還需要評估方法能取得足夠的來源證據；一般文件題目不會自動完成完整的幻覺偵測。</p>
@@ -33,6 +33,39 @@
     </section>
     <section class="note"><h2>範例</h2><p>在<a href="../examples/support-demo-agent.html">客服 Agent 範例</a>中，評估會檢查 Agent 是否依照客服政策回答退貨、出貨與退款問題。</p></section>
     <section><h2>評估多輪對話</h2><p>情境對話使用 <code>lladar eval transcripts.jsonl --situation-config situation.json --output evaluation.json</code>。執行紀錄須符合設定檔雜湊；判斷引用 turn ID，錯誤與證據不足的試次不計入觀察比例。設定檔已固定方法，因此不能再加 <code>--skill</code>。詳見<a href="situations.html#results">情境結果說明</a>。</p></section>
+    <section id="directory-comparison"><h2>比較不同 Agent 產出的文件</h2>
+      <p>已有各個 Agent 產生的測試計畫時，可以略過建立資料集和 <code>run-agent</code>。在 <code>outcome/</code> 下，每個 Agent 的文件各放一個資料夾。以下四個檔案共算三項，因為附錄和主文件都屬於 Agent A。</p>
+      <pre><code>outcome/
+  agent-a/plan.docx
+  agent-a/appendix/cases.md
+  agent-b/plan.pdf
+  agent-c/plan.txt</code></pre>
+      <p>在 <code>outcome/</code> 的上層目錄執行以下兩行，輸出請放在輸入目錄外。用 <code>--prompt</code> 指定各項評估標準和名次配分。</p>
+      <pre><code>lladar eval --input outcome --prompt "分別依照失敗情境涵蓋度、預期結果的明確程度比較測試計畫。每個維度第一名 10 分、第二名 5 分、第三名 0 分，逐項引用原文說明排名。" --output comparison/evaluation.json --lang zh-TW
+lladar report comparison/evaluation.json --output comparison/report.md --lang zh-TW</code></pre>
+      <p>評估模型先確定評分規則，再依各維度比較。Python 依名次給分並加總。例如 A 和 B 的涵蓋度並列第一，三者名次為 1、1、3，得分為 10、10、0。未指定配分時，N 個項目每個維度由 N−1 分遞減至 0 分。</p>
+      <p><a href="report.html#directory-report">解讀排名表</a></p>
+    </section>
+    <section><h2>文件格式與限制</h2>
+      <p>至少需要兩個第一層子資料夾，每個都要有可讀取的 <code>.docx</code>、<code>.pdf</code>、<code>.md</code> 或 <code>.txt</code>，可放在更深的子目錄。舊版 <code>.doc</code> 請先轉檔。Word 可讀取段落與表格，無法判斷圖片、頁首頁尾與實際分頁。PDF 須有可擷取的文字，工具不提供 OCR。</p>
+      <p>單檔與 DOCX 解壓後的總大小均不得超過 20 MiB。根目錄下的散檔、隱藏路徑、Office 鎖定檔和不支援的格式列在 <code>ignored_paths</code>。若遇到符號連結、無法讀取的文件、空項目或超過模型上下文預算，評估會停止。</p>
+      <p>目錄比較必須同時提供 <code>--input</code> 與 <code>--prompt</code>。請省略 <code>RESPONSES</code>、<code>--criteria</code>、<code>--skill</code>、<code>--situation-config</code> 和 <code>--strict</code>。發生錯誤時會停止比較。</p>
+    </section>
+    <section><h2>逐條核實審查意見</h2>
+      <p>若要逐條核實審查意見，可改用以下提示詞。</p>
+      <blockquote>只核實 PDF 右側的修正建議，包含續欄。正文與 Markdown 明細只供參考。逐條引用證據，說明建議有依據、與證據矛盾，或證據不足。</blockquote>
+      <p>評估模型可依文字座標選取 PDF 區域，需要時可查找本機 DOCX、PDF、MD、TXT 或 JSON 參考資料。預設從輸入目錄的上層開始搜尋。請核對報告中的頁碼、選取範圍和引文，避免用換行數或 Markdown 列數推算建議筆數。</p>
+      <p>排名只適用於這組文件。逐條核實的結果只涵蓋已審查的內容，即使有證據支持的比例很高，仍可能有遺漏。</p>
+    </section>
+    <section><h2>中斷續跑或新增項目</h2>
+      <p>中斷後，在原本的 <code>eval</code> 命令後加上 <code>--resume comparison/evaluation.json.work</code>。保留原始輸入、提示詞和設定，並移除 <code>--force</code>。</p>
+      <pre><code>lladar eval --input outcome --prompt "分別依照失敗情境涵蓋度、預期結果的明確程度比較測試計畫。每個維度第一名 10 分、第二名 5 分、第三名 0 分，逐項引用原文說明排名。" --output comparison/evaluation.json --lang zh-TW --resume comparison/evaluation.json.work</code></pre>
+      <p>新增項目時，請改用新的輸出路徑重新執行，若有指定配分，記得補齊名次。LLaDAR 會重新排名。若準則、模型、文件與參考資料仍相符，可重用 <code>.lladar/eval-cache</code> 中已驗證的逐條判定。若想獨立重評，將 <code>LLADAR_EVAL_CACHE_DIR</code> 指向空目錄。</p>
+    </section>
+    <section><h2>輸出檔與隱私</h2>
+      <p>分享前請檢查檔案內容。評估 JSON 保存提示詞、擷取文字、雜湊與證據。<code>evaluation.json.events.jsonl</code> 記錄工具呼叫與結果，即使使用 <code>--no-verbose</code>，仍可能包含文件原文。<code>evaluation.json.model-events.jsonl</code> 記錄請求耗時、設定、終止原因和供應商回報的 token 用量。</p>
+      <p><a href="../reference/cli.html#eval">評估參數與預設值</a></p>
+    </section>
     <nav class="page-nav"><a href="run-agent.html">← 執行 Agent</a><a href="report.html">下一步：產生報告 →</a></nav>
   </main>
   <footer>MIT License · <a href="https://github.com/stoday/LLaDAR">GitHub</a></footer>

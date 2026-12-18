@@ -16,6 +16,7 @@ in plain language; use a local Skill when you need more control over the method.
 
 | What you want to learn | How LLaDAR helps |
 | --- | --- |
+| Which Agent produced the strongest test plan? | [Compare existing documents](#compare-documents-produced-by-different-agents) by dimension and inspect the cited evidence. |
 | Does the Agent give the correct answer from your knowledge documents? | Generate questions and expected answers from your knowledge, then compare the target Agent's responses. This is not a complete hallucination check. |
 | How does a deployed chat website respond? | Test supported question pages through a guided browser flow, without supplying project source. |
 | Does the Agent stay consistent across follow-up questions? | Create multi-turn situations with an observation goal and stopping rules. |
@@ -377,6 +378,65 @@ dimensions and judge each completed record. Counts, rates, distributions,
 means, medians, minima, and maxima are calculated by Python. `report` renders
 those saved facts and includes a record-level appendix.
 
+### Compare documents produced by different Agents
+
+Already have the test plans? Skip dataset creation and `run-agent`. Put each submission in its own folder under `outcome/`. These four files form three items because the appendix belongs to Agent A.
+
+```text
+outcome/
+  agent-a/plan.docx
+  agent-a/appendix/cases.md
+  agent-b/plan.pdf
+  agent-c/plan.txt
+```
+
+Run both commands from the parent of `outcome/`. Keep output outside the input tree. Use `--prompt` to specify the dimensions and the points for each rank.
+
+```bash
+lladar eval --input outcome --prompt "Rank test plans separately for coverage of failure cases and clarity of expected results. Award 10, 5 and 0 points per dimension. Cite evidence for each rank." --output comparison/evaluation.json
+lladar report comparison/evaluation.json --output comparison/report.md
+```
+
+Use at least two first-level folders. Each must contain readable `.docx`, `.pdf`, `.md` or `.txt` files, including files in subfolders. Convert legacy `.doc` first. Word extraction includes paragraphs and tables but excludes images, headers, footers and rendered pagination. PDFs need extractable text. There is no OCR.
+
+Directory mode requires both `--input` and `--prompt`. Omit `RESPONSES`, `--criteria`, `--skill`, `--situation-config` and `--strict`. Errors stop the comparison.
+
+#### How scoring works
+
+The evaluator fixes the rubric before comparing items. Python converts ranks to points and sums the dimensions. If A and B tie for first on coverage, the ranks are 1, 1, 3 and the scores are 10, 10, 0. Without explicit scores, N items earn N−1 down to 0 points per dimension.
+
+Open `comparison/report.md` to check the total scores, then inspect each dimension’s reasons and citations. For directory comparisons, `report` validates the saved ranks, points and citations and renders Markdown without the original files or another model call. It does not accept `--skill`.
+
+#### Verify review comments
+
+To verify review comments, try this prompt instead.
+
+> Check only correction suggestions in the right margin of each PDF, including continuation columns. Use body text and Markdown as context. For each suggestion, cite evidence and explain whether it is supported, contradicted or has insufficient evidence.
+
+The evaluator can select PDF text by position and look up local DOCX, PDF, MD, TXT or JSON references when needed. Searches start in the input folder’s parent by default. Check the selected pages, regions and quotes in the report. A wrapped line or a Markdown row does not establish how many suggestions were visible.
+
+Rankings apply to this comparison set. Claim verification covers the findings reviewed. A high supported fraction alone cannot establish that every issue was found.
+
+#### Resume or add an item
+
+After an interruption, repeat the original `eval` command with `--resume comparison/evaluation.json.work`. Keep inputs, prompt and settings unchanged. Omit `--force`.
+
+When adding an item, start a new run with a new output path and update any explicit score list. LLaDAR recomputes rankings and can reuse validated claim assessments from `.lladar/eval-cache` if the criteria, model, documents and references still match. Set `LLADAR_EVAL_CACHE_DIR` to an empty directory for independent judgments.
+
+#### Files and privacy
+
+Review files before sharing. The evaluation JSON stores the prompt, extracted text, hashes and evidence. `evaluation.json.events.jsonl` records tool calls and results that can include document text, even with `--no-verbose`. `evaluation.json.model-events.jsonl` records request timing, settings, finish reasons and available token usage.
+
+The evaluator defaults to `gemini:gemini-3.8-flash`. Its registered limits are
+1,048,576 input tokens and 65,536 output tokens; Gemini thinking uses part of the
+output budget.
+Generic resource overrides include `LLADAR_EVAL_WORK_CHARACTERS` (12,000),
+`LLADAR_EVAL_MODEL_TIMEOUT_SECONDS` (180 per request),
+`LLADAR_EVAL_REFERENCE_SEARCHES` (8 per work unit), and
+`LLADAR_EVAL_MODEL_ROUNDS` (32 per Agent invocation).
+
+See the [directory comparison guide and limits](https://stoday.github.io/LLaDAR/guides/evaluate.html#directory-comparison).
+
 ## Operation result reports
 
 Each CLI stage command automatically attempts to save a UTF-8 Markdown operation
@@ -505,7 +565,8 @@ lladar create test-dataset --knowledge ./knowledge --output dataset.jsonl --log 
 The file includes emitted progress, Agent traces, summaries, and errors without
 ANSI color codes. `--no-verbose` suppresses detailed output in both the terminal
 and the log. Parent directories are created automatically; use a new filename
-for each run because existing logs are preserved.
+for each new run because existing logs are preserved. With `--resume`, the command
+appends to the selected log so earlier output remains available.
 
 Before workflow execution, the CLI also shows the environment file location,
 whether it exists, and the selected model's required credential variables with

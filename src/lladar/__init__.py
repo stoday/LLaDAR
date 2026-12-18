@@ -11,6 +11,7 @@ __all__ = [
     "create_report",
     "eval",
     "evaluate",
+    "evaluate_directory",
     "run_agent",
 ]
 
@@ -19,6 +20,7 @@ _EXPORT_MODULES = {
     "create_test_dataset": "api",
     "create_report": "reporting",
     "evaluate": "evaluation",
+    "evaluate_directory": "directory_evaluation",
     "eval": "evaluation",
     "run_agent": "runner",
 }

@@ -22,7 +22,7 @@ from .records import read_records
 from .semantic_graph import classify_probe_response
 
 
-DEFAULT_EVALUATION_MODEL = "gemini:gemini-2.5-flash"
+DEFAULT_EVALUATION_MODEL = "gemini:gemini-3.8-flash"
 BUILTIN_EVALUATION_SKILL_DIR = Path(__file__).resolve().parent / "skill_assets" / "eval-answer-verdict"
 BUILTIN_CRITERIA_SKILL_DIR = Path(__file__).resolve().parent / "skill_assets" / "eval-criteria"
 _KINDS = {"boolean", "categorical", "numeric"}
@@ -54,7 +54,9 @@ from .submissions import Submissions
 
 
 class EvaluationWorkspace:
-    def __init__(self):
+    def __init__(self, *, plan_validator=None, judgment_validator=None):
+        self.plan_validator = plan_validator or _validate_plan
+        self.judgment_validator = judgment_validator or _validate_judgment
         self.submissions = Submissions("evaluation_submissions")
         self.plan = self.submissions.get("plan").get("value")
         self.judgment = None
@@ -64,7 +66,7 @@ class EvaluationWorkspace:
         self.page_chars = 12000
 
     def submit_plan(self, plan: dict[str, Any], request_id: str | None = None) -> dict:
-        result = self.submissions.submit("plan", plan, _validate_plan, request_id=request_id, frozen=True)
+        result = self.submissions.submit("plan", plan, self.plan_validator, request_id=request_id, frozen=True)
         self.plan = self.submissions.get("plan").get("value")
         if request_id is None:
             return {"accepted": True} if result["status"] == "accepted" else {**result, "error": result["issues"][0]["message"]}
@@ -73,7 +75,7 @@ class EvaluationWorkspace:
     def revise_plan(self, item_id: str, request_id: str, revision: int, plan: dict[str, Any]) -> dict:
         if item_id != "plan":
             return self.submissions.get("unknown")
-        result = self.submissions.submit("plan", plan, _validate_plan,
+        result = self.submissions.submit("plan", plan, self.plan_validator,
             request_id=request_id, revision=revision, frozen=True)
         self.plan = self.submissions.get("plan").get("value")
         return result
@@ -108,7 +110,7 @@ class EvaluationWorkspace:
     def validate_judgment(self, value):
         if not self.response_scope()["complete"]:
             raise EvaluationError("response_read is incomplete; read_trial_response before judging")
-        return _validate_judgment(value, self.plan)
+        return self.judgment_validator(value, self.plan)
 
     def submit_judgment(self, judgment: dict[str, Any], request_id: str | None = None,
                         trial_id: str | None = None, plan_version: int | None = None) -> dict:

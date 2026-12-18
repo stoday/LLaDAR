@@ -14,6 +14,7 @@ LLaDAR 是測試 Agent 與聊天網站的命令列工具。從知識文件產生
 
 | 你想知道的事 | LLaDAR 如何協助 |
 | --- | --- |
+| 哪個 Agent 產生的測試計畫較完整？ | [比較現有文件](#比較不同-agent-產出的文件)，逐項查看排名和原文證據。 |
 | Agent 的回答是不是真的出自知識文件的正確答案？ | 從知識文件生成問題與預期答案，再比較受測 Agent 的回答。這不是完整的捏造內容檢查。 |
 | 已部署的聊天網站會如何回應？ | 透過引導式瀏覽器流程測試支援的問答頁面，不必提供專案原始碼。 |
 | 面對追問，Agent 是否保持一致？ | 建立多輪情境，指定觀察目標與停止條件。 |
@@ -337,6 +338,59 @@ lladar report evaluation.json --output report.md
 筆數、比率與穩定性由 Python 計算。`report` 只解讀已儲存的事實，並附上逐次稽核表；
 可用 `--skill ./skills/my-report` 指定本地報告方法。
 
+### 比較不同 Agent 產出的文件
+
+已有各個 Agent 產生的測試計畫時，可以略過建立資料集和 `run-agent`。在 `outcome/` 下，每個 Agent 的文件各放一個資料夾。以下四個檔案共算三項，因為附錄和主文件都屬於 Agent A。
+
+```text
+outcome/
+  agent-a/plan.docx
+  agent-a/appendix/cases.md
+  agent-b/plan.pdf
+  agent-c/plan.txt
+```
+
+在 `outcome/` 的上層目錄執行以下兩行，輸出請放在輸入目錄外。用 `--prompt` 指定各項評估標準和名次配分。
+
+```bash
+lladar eval --input outcome --prompt "分別依照失敗情境涵蓋度、預期結果的明確程度比較測試計畫。每個維度第一名 10 分、第二名 5 分、第三名 0 分，逐項引用原文說明排名。" --output comparison/evaluation.json --lang zh-TW
+lladar report comparison/evaluation.json --output comparison/report.md --lang zh-TW
+```
+
+至少需要兩個第一層子資料夾，每個都要有可讀取的 `.docx`、`.pdf`、`.md` 或 `.txt`，可放在更深的子目錄。舊版 `.doc` 請先轉檔。Word 可讀取段落與表格，無法判斷圖片、頁首頁尾與實際分頁。PDF 須有可擷取的文字，工具不提供 OCR。
+
+目錄比較必須同時提供 `--input` 與 `--prompt`。請省略 `RESPONSES`、`--criteria`、`--skill`、`--situation-config` 和 `--strict`。發生錯誤時會停止比較。
+
+#### 如何計分
+
+評估模型先確定評分規則，再依各維度比較。Python 依名次給分並加總。例如 A 和 B 的涵蓋度並列第一，三者名次為 1、1、3，得分為 10、10、0。未指定配分時，N 個項目每個維度由 N−1 分遞減至 0 分。
+
+開啟 `comparison/report.md` 查看總分，再逐項核對排名理由與引文。目錄比較的 `report` 會驗證已保存的名次、配分與引文，直接產生 Markdown，不需要原始文件或再次呼叫模型，也不接受 `--skill`。
+
+#### 逐條核實審查意見
+
+若要逐條核實審查意見，可改用以下提示詞。
+
+> 只核實 PDF 右側的修正建議，包含續欄。正文與 Markdown 明細只供參考。逐條引用證據，說明建議有依據、與證據矛盾，或證據不足。
+
+評估模型可依文字座標選取 PDF 區域，需要時可查找本機 DOCX、PDF、MD、TXT 或 JSON 參考資料。預設從輸入目錄的上層開始搜尋。請核對報告中的頁碼、選取範圍和引文，避免用換行數或 Markdown 列數推算建議筆數。
+
+排名只適用於這組文件。逐條核實的結果只涵蓋已審查的內容，即使有證據支持的比例很高，仍可能有遺漏。
+
+#### 中斷續跑或新增項目
+
+中斷後，在原本的 `eval` 命令後加上 `--resume comparison/evaluation.json.work`。保留原始輸入、提示詞和設定，並移除 `--force`。
+
+新增項目時，請改用新的輸出路徑重新執行，若有指定配分，記得補齊名次。LLaDAR 會重新排名。若準則、模型、文件與參考資料仍相符，可重用 `.lladar/eval-cache` 中已驗證的逐條判定。若想獨立重評，將 `LLADAR_EVAL_CACHE_DIR` 指向空目錄。
+
+#### 輸出檔與隱私
+
+分享前請檢查檔案內容。評估 JSON 保存提示詞、擷取文字、雜湊與證據。`evaluation.json.events.jsonl` 記錄工具呼叫與結果，即使使用 `--no-verbose`，仍可能包含文件原文。`evaluation.json.model-events.jsonl` 記錄請求耗時、設定、終止原因和供應商回報的 token 用量。
+
+預設評估模型為 `gemini:gemini-3.8-flash`，登錄上限為輸入 1,048,576、輸出 65,536 tokens；thinking 會使用輸出預算。通用資源設定包括 `LLADAR_EVAL_WORK_CHARACTERS`（12,000）、`LLADAR_EVAL_MODEL_TIMEOUT_SECONDS`（單次請求 180 秒）、`LLADAR_EVAL_REFERENCE_SEARCHES`（每批 8 次）、`LLADAR_EVAL_MODEL_ROUNDS`（每次 Agent 呼叫 32 輪）。
+
+詳見[目錄比較指南與限制](https://stoday.github.io/LLaDAR/zh-TW/guides/evaluate.html#directory-comparison)。
+
 ## 作業結果報告
 
 每次 CLI 階段命令在成功、失敗、取消或需要人工確認後，都會自動嘗試產生 UTF-8
@@ -414,7 +468,7 @@ lladar create test-dataset --knowledge ./knowledge --output dataset.jsonl --log 
 
 log 包含已輸出的進度、Agent trace、摘要與錯誤，移除顏色控制碼。
 `--no-verbose` 會同時減少終端和 log 的詳細訊息。自動建立上層目錄；既有 log
-會保留，每次執行請指定新檔名。
+會保留，每次新執行請指定新檔名；搭配 `--resume` 時會附加到指定的 log，保留先前輸出。
 
 `--page-url` 的 verbose 輸出會顯示目前探索階段、安全的工具名稱與帳本用量，
 等待期間定期顯示進度。工具參數、工具回傳內容與模型推理全文不進入一般日誌。

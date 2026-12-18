@@ -97,6 +97,10 @@ def read_evaluation(source: str | Path) -> dict:
         evaluation = json.loads(Path(source).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise EvaluationError(f"could not read evaluation JSON: {source}") from error
+    if isinstance(evaluation, dict) and evaluation.get("kind") == "directory_comparison":
+        from .directory_evaluation import validate_comparison_result
+        validate_comparison_result(evaluation)
+        return evaluation
     if isinstance(evaluation, dict) and {"schema_version", "dataset", "knowledge_points", "sources", "stats", "qa"} <= set(evaluation):
         if not isinstance(evaluation["dataset"], dict) or not isinstance(evaluation["dataset"].get("lines"), list):
             raise EvaluationError("generation JSON contains an invalid dataset")
@@ -126,6 +130,16 @@ def create_report(eval_output: str | Path, output: str | Path, *, skill: str | P
     if target.exists() and not force:
         raise FileExistsError(f"output already exists: {target}")
     evaluation = read_evaluation(source)
+    if evaluation.get("kind") == "directory_comparison":
+        if skill is not None:
+            raise ValueError("directory comparison reports use saved rankings and do not support --skill")
+        from .directory_evaluation import render_comparison_report
+        publish_bundle({target: render_comparison_report(evaluation),
+            Path(str(target) + ".report.json"): json.dumps({
+                "kind": "directory_comparison_report", "source": str(source.resolve()),
+                "status": "complete", "session": publication_metadata(),
+            }, ensure_ascii=False, indent=2) + "\n"}, force=force, result=target)
+        return target
     if "dataset" in evaluation:
         from .knowledge_coverage import render_coverage_report
 

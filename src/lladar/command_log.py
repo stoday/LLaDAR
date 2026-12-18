@@ -35,14 +35,14 @@ class _TeeStream:
 
 
 @contextmanager
-def command_log(path: str | Path | None):
+def command_log(path: str | Path | None, *, resume: bool = False):
     if path is None:
         yield
         return
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     lock = Lock()
-    with destination.open("x", encoding="utf-8", newline="") as log:
+    with destination.open("a" if resume else "x", encoding="utf-8", newline="") as log:
         output, error = _TeeStream(sys.stdout, log, lock), _TeeStream(sys.stderr, log, lock)
         try:
             with redirect_stdout(output), redirect_stderr(error):

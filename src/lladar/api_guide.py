@@ -49,12 +49,12 @@ class ApiGuide:
                 "empty_pages": list(self.empty_pages)}
 
 
-def read_api_guide(path: str | Path) -> ApiGuide:
+def read_api_guide(path: str | Path, *, include_structure: bool = False) -> ApiGuide:
     path = Path(path).resolve()
     data = path.read_bytes()
     format = path.suffix.lower().lstrip(".")
-    if format not in {"txt", "md", "docx", "pdf"}:
-        raise ValueError("Unsupported API guide format; use TXT, MD, DOCX or PDF")
+    if format not in {"txt", "md", "docx", "pdf", "json"}:
+        raise ValueError("Unsupported API guide format; use TXT, MD, DOCX, PDF or JSON")
     empty_pages = ()
     if format == "pdf":
         from pypdf import PdfReader
@@ -86,21 +86,26 @@ def read_api_guide(path: str | Path) -> ApiGuide:
             if body is None:
                 raise ValueError("DOCX has no document body")
             found = []
-            paragraphs = tables = 0
-            def paragraph(element, location):
-                text = "".join(node.text or "" if node.tag == ns + "t" else "\n" if node.tag == ns + "br" else "\t"
-                               for node in element.iter() if node.tag in {ns + "t", ns + "br", ns + "tab"})
-                found.append(GuideBlock(location, text))
-            for element in body:
-                if element.tag == ns + "p":
-                    paragraphs += 1
-                    paragraph(element, f"paragraph:{paragraphs}")
-                elif element.tag == ns + "tbl":
-                    tables += 1
-                    for row, tr in enumerate(element.findall(ns + "tr"), 1):
-                        for cell, tc in enumerate(tr.findall(ns + "tc"), 1):
-                            for number, p in enumerate(tc.findall(ns + "p"), 1):
-                                paragraph(p, f"table:{tables}/row:{row}/cell:{cell}/paragraph:{number}")
+
+            def walk(parent, prefix=""):
+                counts = {}
+                for element in parent:
+                    tag = element.tag.removeprefix(ns)
+                    counts[tag] = counts.get(tag, 0) + 1
+                    label = {"p": "paragraph", "tbl": "table", "tr": "row", "tc": "cell"}.get(tag, tag)
+                    location = f"{prefix}{label}:{counts[tag]}"
+                    if tag == "p":
+                        text = "".join(node.text or "" if node.tag == ns + "t" else "\n" if node.tag in {ns + "br", ns + "cr"} else "\t"
+                            for node in element.iter() if node.tag in {ns + "t", ns + "br", ns + "cr", ns + "tab"})
+                        found.append(GuideBlock(location, text))
+                        properties = element.find(ns + "pPr")
+                        if include_structure and properties is not None:
+                            found.append(GuideBlock(location + "/properties", ElementTree.tostring(properties, encoding="unicode")))
+                    else:
+                        # Preserve text in nested tables and Word content controls.
+                        walk(element, location + "/")
+
+            walk(body)
             blocks = tuple(found)
         except (BadZipFile, KeyError, ElementTree.ParseError) as error:
             raise ValueError("Unable to read DOCX API guide") from error
@@ -111,7 +116,7 @@ def read_api_guide(path: str | Path) -> ApiGuide:
             raise ValueError("API guide TXT/MD must use UTF-8 encoding (UTF-8 BOM is allowed)") from error
         blocks = tuple(GuideBlock(f"line:{number}", line)
                    for number, line in enumerate(text.splitlines(), 1))
-    if not any(block.text.strip() for block in blocks):
+    if not any(block.text.strip() for block in blocks if not block.location.endswith("/properties")):
         raise ValueError("API guide contains no readable text")
     blocks = tuple(part for block in blocks for part in (
         (block,) if len(block.text) <= 8000 else tuple(

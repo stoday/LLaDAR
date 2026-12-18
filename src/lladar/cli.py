@@ -28,6 +28,7 @@ from .live_status import status_queries
 from .operation_report import OperationReport, current_operation, exception_exit_code, operation_scope
 from .controlled_variants import normalize_controlled_variant_topics, select_controlled_variant_topics
 from .evaluation import DEFAULT_EVALUATION_MODEL, evaluate
+from .directory_evaluation import evaluate_directory
 from .exceptions import LladarError, ProviderError
 from .interfaces import NeedsConfirmation
 from .reporting import DEFAULT_REPORT_MODEL, create_report
@@ -84,6 +85,11 @@ class _LanguageParser(argparse.ArgumentParser):
                     current_operation().identify("lladar create " + stage if command == "create" else "lladar " + stage)
             if language_error:
                 self.error(language_error)
+            if parsed.command == "eval":
+                try:
+                    validate_workflow_options(parsed)
+                except ValueError as error:
+                    self.error(str(error))
             try:
                 language = resolve_language(requested, getattr(parsed, "resume", None))
             except (ValueError, OSError, KeyError, json.JSONDecodeError) as error:
@@ -611,8 +617,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Judge saved single-question responses or multi-turn situation transcripts.",
         formatter_class=_HelpFormatter,
     )
-    evaluation.add_argument("responses", metavar="RESPONSES",
-                            help="Responses JSONL from run-agent (required; no default).")
+    evaluation.add_argument("responses", metavar="RESPONSES", nargs="?",
+                            help="Responses JSONL from run-agent; required unless --input is provided.")
+    evaluation.add_argument("--input", dest="input_directory", metavar="DIRECTORY",
+                            help="Compare first-level item subdirectories containing DOCX, PDF, MD or TXT documents; requires --prompt (default: off).")
+    evaluation.add_argument("--prompt", metavar="TEXT",
+                            help="Comparison dimensions and rank-to-points rules; required with --input (no default).")
     evaluation.add_argument("--output", default="runs/evaluation.json", metavar="PATH",
                             help="Output directory or evaluation JSON file path; a directory gets evaluation.json (default: runs/evaluation.json).")
     evaluation_method = evaluation.add_mutually_exclusive_group()
@@ -737,7 +747,8 @@ def _run_parsed(args, parser, *, runs_root, skill_agent_factory, coverage_agent_
     try:
         with (
             language_scope(Language(args.lang)),
-            command_log(None if args.command == "plan" else getattr(args, "log", None)),
+            command_log(None if args.command == "plan" else getattr(args, "log", None),
+                        resume=bool(getattr(args, "resume", None))),
             status_queries(getattr(args, "verbose", False)),
         ):
             # Announce after the log is installed; nested stage calls share this context.
@@ -1106,6 +1117,17 @@ def _execute(
             _show_work_summary("run-agent", args.output)
             return 0
         if args.command == "eval":
+            if args.input_directory is not None:
+                result = evaluate_directory(args.input_directory, prompt=args.prompt, output=args.output,
+                    model=args.model, env_file=args.env_file, max_input_tokens=args.max_input_tokens,
+                    max_output_tokens=args.max_output_tokens, force=args.force, verbose=args.verbose,
+                    skill_agent_factory=skill_agent_factory, resume=resume)
+                current_operation().record(summary=result["summary"])
+                print(tr('Compared {p0} item(s) at {p1}', p0=result['summary']['items'], p1=args.output))
+                for row in result["totals"]:
+                    print(f"  {row['rank']}. {row['name']}: {row['total_score']:g}")
+                _show_work_summary("eval", args.output)
+                return 0
             if args.situation_config:
                 result = evaluate_situation(
                     args.responses, args.situation_config, output=args.output,

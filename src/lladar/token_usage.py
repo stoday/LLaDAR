@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from functools import wraps
 from threading import RLock
+from time import monotonic
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.tracers.context import register_configure_hook
@@ -171,7 +172,7 @@ class TokenCallback(BaseCallbackHandler):
     def __init__(self, tracker, stage):
         self.tracker = tracker
         self.stage = stage
-        self.pending = set()
+        self.pending = {}
         self.finished = set()
         self.lock = RLock()
 
@@ -185,21 +186,41 @@ class TokenCallback(BaseCallbackHandler):
         if serialized.get("name") == "OllamaJSONModel" or "OllamaJSONModel" in serialized.get("id", []):
             return
         with self.lock:
-            self.pending.add(run_id)
+            if run_id in self.pending or run_id in self.finished:
+                return
+            self.pending[run_id] = monotonic()
+            self.tracker.reporter.emit("MODEL", f"stage={self.stage} request={run_id} started")
 
-    def _finish(self, run_id, response=None, *, failed=False):
+    def _finish(self, run_id, response=None, *, failed=False, error_type=None):
         with self.lock:
             if run_id not in self.pending or run_id in self.finished:
                 return
-            self.pending.remove(run_id)
+            started = self.pending.pop(run_id)
             self.finished.add(run_id)
-            self.tracker.record(self.stage, _response_usage(response), failed=failed)
+            usage = _response_usage(response)
+            self.tracker.record(self.stage, usage, failed=failed)
+            reasons, tools, invalid_tools = [], 0, 0
+            for group in getattr(response, "generations", []) or []:
+                if not group:
+                    continue
+                generation = group[0]
+                message = getattr(generation, "message", None)
+                metadata = getattr(message, "response_metadata", {}) or {}
+                reason = str(metadata.get("finish_reason") or (getattr(generation, "generation_info", None) or {}).get("finish_reason") or "unreported").lower().split(".")[-1]
+                reasons.append(reason if reason in {"stop", "end_turn", "tool_calls", "max_tokens", "length", "safety", "other"} else "unreported")
+                tools += len(getattr(message, "tool_calls", []) or [])
+                invalid_tools += len(getattr(message, "invalid_tool_calls", []) or [])
+            counts = f"input={usage['input_tokens']} output={usage['output_tokens']}" if usage else "tokens=unreported"
+            self.tracker.reporter.emit("MODEL", f"stage={self.stage} request={run_id} "
+                f"status={'failed' if failed else 'completed'} elapsed={monotonic() - started:.3f}s "
+                f"finish_reason={','.join(reasons) or 'unreported'} tools={tools} invalid_tools={invalid_tools} {counts}"
+                + (f" error_type={error_type}" if error_type else ""))
 
     def on_llm_end(self, response, *, run_id, **kwargs):
         self._finish(run_id, response)
 
     def on_llm_error(self, error, *, run_id, **kwargs):
-        self._finish(run_id, kwargs.get("response"), failed=True)
+        self._finish(run_id, kwargs.get("response"), failed=True, error_type=type(error).__name__)
 
     def close(self):
         for run_id in list(self.pending):

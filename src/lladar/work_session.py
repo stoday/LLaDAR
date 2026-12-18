@@ -219,7 +219,7 @@ def stage_session(stage):
             for key, value in values.items():
                 if key in ignored:
                     continue
-                if key in {"dataset", "responses", "eval_output", "knowledge", "skill", "adapt", "project", "api_guide"} and value is not None:
+                if key in {"dataset", "responses", "directory", "eval_output", "knowledge", "skill", "adapt", "project", "api_guide"} and value is not None:
                     if key == "knowledge":
                         from .loaders import load_knowledge
                         value = [{"name": str(p.resolve()), "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
@@ -246,7 +246,7 @@ def stage_session(stage):
             if values.get("skill") is None:
                 # Built-in method changes invalidate unfinished sessions too.
                 builtin = {"generation": "github-dataset" if values.get("from_github") else "knowledge-point-qa",
-                           "eval": "eval-criteria" if values.get("criteria") is not None else "eval-answer-verdict",
+                           "eval": "eval-criteria" if values.get("criteria") is not None or values.get("prompt") is not None else "eval-answer-verdict",
                            "run-agent": "run-agent-stability", "report": "report-evidence-summary"}[stage]
                 configuration["builtin_skill"] = file_identity(Path(__file__).parent / "skill_assets" / builtin)
             directory = Path(resume) if resume is not None else Path(str(output) + ".work")

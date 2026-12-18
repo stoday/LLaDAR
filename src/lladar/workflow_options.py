@@ -2,6 +2,20 @@
 
 
 def validate_workflow_options(args):
+    if args.command == "eval":
+        if args.input_directory is not None:
+            if args.responses is not None or args.situation_config is not None or args.criteria is not None or args.skill is not None:
+                raise ValueError('--input cannot be combined with RESPONSES, --situation-config, --criteria or --skill')
+            if args.prompt is None or not args.prompt.strip():
+                raise ValueError('--input requires a non-empty --prompt')
+            if args.strict:
+                raise ValueError('--strict is not supported for directory comparison; comparison errors always stop the run')
+        else:
+            if args.prompt is not None:
+                raise ValueError('--prompt requires --input; use --criteria for saved responses')
+            if args.responses is None:
+                raise ValueError('RESPONSES is required unless --input is provided')
+        return
     if args.command != "run-agent":
         return
     if args.api_guide is not None and (not args.service_url or args.situation_config is not None):
